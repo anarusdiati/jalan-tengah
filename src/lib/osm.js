@@ -59,6 +59,53 @@ export async function searchPlaces(q, near) {
   return j.features.map(toPlace);
 }
 
+/** Cari nama daerah saja (kota, kecamatan, kelurahan), bukan nama kafe/gedung. */
+export async function searchAreas(q, near) {
+  const u = new URL(`${PHOTON}/api/`);
+  u.searchParams.set('q', q);
+  u.searchParams.set('limit', '7');
+  u.searchParams.set('lang', 'default');
+  u.searchParams.set('bbox', ID_BBOX);
+  for (const l of ['city', 'district', 'locality']) u.searchParams.append('layer', l);
+  if (near) {
+    u.searchParams.set('lat', near.lat.toFixed(4));
+    u.searchParams.set('lon', near.lng.toFixed(4));
+  }
+  try {
+    const j = await getJSON(u, {}, 8000);
+    return j.features.map(toPlace).map((p) => ({ ...p, name: p.area || p.name }));
+  } catch {
+    // server lama tanpa filter layer: saring sendiri
+    const all = await searchPlaces(q, near);
+    return all.filter((p) => p.osmKey === 'place' || p.osmKey === 'boundary').map((p) => ({ ...p, name: p.area || p.name }));
+  }
+}
+
+/** Tempat di dalam kotak peta yang sedang terlihat. bounds = {w, s, e, n}. q opsional (cari nama). */
+export async function poiInView(bounds, includes, q = '', limit = 30) {
+  const bbox = [bounds.w, bounds.s, bounds.e, bounds.n].map((v) => v.toFixed(5)).join(',');
+  const lat = ((bounds.s + bounds.n) / 2).toFixed(5), lon = ((bounds.w + bounds.e) / 2).toFixed(5);
+  const one = async (inc) => {
+    const u = new URL(`${PHOTON}/api/`);
+    if (q) u.searchParams.set('q', q);
+    if (inc) u.searchParams.set('include', inc);
+    u.searchParams.set('bbox', bbox);
+    u.searchParams.set('lat', lat);
+    u.searchParams.set('lon', lon);
+    u.searchParams.set('limit', String(limit));
+    u.searchParams.set('lang', 'default');
+    try {
+      const j = await getJSON(u, {}, 10000);
+      return j.features.map((f) => ({ ...toPlace(f), include: inc }));
+    } catch {
+      return [];
+    }
+  };
+  const all = (await Promise.all(q ? [one('')] : includes.map(one))).flat().filter((p) => p.name);
+  const seen = new Set();
+  return all.filter((p) => (seen.has(p.id) ? false : seen.add(p.id)));
+}
+
 /** Koordinat GPS → nama daerah. */
 export async function reverseArea(lat, lng) {
   const u = new URL(`${PHOTON}/reverse`);
