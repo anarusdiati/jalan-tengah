@@ -67,6 +67,13 @@ $$;
 revoke all on function public.room_open(text) from public;
 grant execute on function public.room_open(text) to authenticated;
 
+-- Izin dasar untuk pengguna yang login (termasuk anonim). Baris mana yang boleh disentuh tetap diatur RLS di bawah.
+-- Project Supabase baru tidak lagi otomatis memberi izin ini untuk tabel yang dibuat lewat SQL.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.rooms, public.members, public.proposals, public.votes to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.rooms, public.members, public.proposals, public.votes from anon;
+
 alter table public.rooms enable row level security;
 alter table public.members enable row level security;
 alter table public.proposals enable row level security;
