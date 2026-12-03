@@ -2,18 +2,32 @@
 
 Bingung mau ketemu di mana? Ambil jalan tengah aja.
 
-Web app mobile-first untuk mencari titik ketemu yang **adil waktu tempuhnya** buat semua teman, lalu merekomendasikan kafe, toko buku, coworking, tempat makan, atau taman di sekitarnya. Alurnya 3 langkah: **Geng → Tujuan → Pilih & vote**.
+Web app mobile-first untuk mencari titik ketemu yang **adil waktu tempuhnya** buat semua teman, lalu merekomendasikan kafe, toko buku, coworking, tempat makan, atau taman di sekitarnya. Alurnya 3 langkah: **Geng → Tujuan → Pilih**.
 
-> Status: prototipe. Data tempat masih fiktif (sekitar Jabodetabek) dan fitur AI masih simulasi.
+> Status: MVP. Lokasi, rute, dan tempat sudah pakai data asli dari OpenStreetMap untuk seluruh Indonesia. Belum ada room realtime antar-HP; satu orang mengisi lokasi semua teman, lalu bagikan link-nya.
 
-## Fitur di prototipe
+## Cara kerja
 
-- Peta penuh dengan avatar teman, garis rute, dan titik tengah yang berdenyut
-- Mode **adil waktu tempuh** (per orang bisa motor, mobil, atau KRL/MRT, plus hitungan jam macet) atau **pilih area sendiri** dengan ketuk peta
-- **Tanya AI**: kalimat bebas diubah jadi filter (jenis tempat, fasilitas, budget, jam tutup, kapasitas)
-- Kartu tempat yang bisa digeser, lengkap dengan ringkasan ulasan AI, waktu tempuh tiap orang, dan skor adil
-- **Saran kompromi AI** kalau ada yang kejauhan
-- Voting, kunci tempat, jam berangkat tiap orang, link Google Maps, salin alamat buat ojol/grup WA
+1. **Lokasi tiap orang**: ketik nama daerah/tempat (autocomplete) atau pakai GPS, lalu koordinatnya diubah jadi nama daerah.
+2. **Titik tengah garis lurus**: rata-rata koordinat semua orang.
+3. **Kandidat**: ±36 titik disebar di sekitarnya, lalu dihitung waktu tempuh tiap orang ke tiap titik.
+4. **Skor adil**: `w × waktu terlama + (1 − w) × rata-rata`. Skor terkecil jadi *jalan tengah*. `w` diatur lewat slider Prioritas.
+5. **Tempat**: kafe, makan, toko buku, coworking, taman, atau mal di sekitar jalan tengah, diurutkan dengan skor yang sama.
+
+Kodenya ada di [`src/lib/midpoint.js`](src/lib/midpoint.js) dan [`src/lib/osm.js`](src/lib/osm.js).
+
+## Layanan yang dipakai (semua gratis & open source)
+
+| Kebutuhan | Layanan |
+|---|---|
+| Peta | [MapLibre GL JS](https://maplibre.org) + tiles [OpenFreeMap](https://openfreemap.org) |
+| Cari tempat, GPS → nama daerah, cari kafe/dll | [Photon](https://photon.komoot.io) (komoot) |
+| Matriks waktu tempuh | [Valhalla](https://valhalla.github.io/valhalla/) server publik FOSSGIS |
+| Data | © kontributor [OpenStreetMap](https://www.openstreetmap.org/copyright) |
+
+Server publik ini gratis dengan batas pemakaian wajar (Valhalla: maks 100 pasangan asal × tujuan per permintaan). Kalau penggunanya sudah banyak, host Photon dan Valhalla sendiri.
+
+Keterbatasan saat ini: waktu tempuh belum memperhitungkan macet, angkutan umum masih perkiraan dari rute mobil (× 1,4 + 10 menit), dan data tempat OSM belum punya rating/ulasan. Kotak "Ceritain maunya" masih pencocokan kata sederhana, belum model AI.
 
 ## Ganti nama app
 
@@ -24,8 +38,9 @@ Semua nama dan identitas ada di [`src/config.ts`](src/config.ts). Kalau nama rep
 ```
 src/config.ts            nama app, tagline, warna tema
 src/pages/index.astro    markup halaman utama
-src/scripts/app.js       logika peta, ETA, AI (simulasi), voting
-src/data/places.js       contoh data area, hub, dan tempat
+src/scripts/app.js       UI: peta, langkah Geng → Tujuan → Pilih
+src/lib/osm.js           klien Photon & Valhalla
+src/lib/midpoint.js      algoritma jalan tengah
 src/styles/app.css       semua gaya (light & dark)
 src/pages/manifest.webmanifest.ts   manifest PWA
 ```
@@ -49,6 +64,6 @@ Hasilnya: https://anarusdiati.github.io/jalan-tengah/
 
 ## Langkah berikutnya
 
-- Ganti data contoh dengan Google Maps Platform (Places API + Routes API untuk waktu tempuh)
-- Room nyata dengan link share (mis. Supabase/Firebase) dan vote realtime
-- AI sungguhan untuk parsing permintaan, ringkasan ulasan, dan saran kompromi
+- Room realtime: tiap teman isi lokasinya sendiri dari HP masing-masing, lalu vote bareng
+- Waktu tempuh dengan macet dan angkutan umum (mis. GTFS KRL/TransJakarta/Suroboyo Bus)
+- AI sungguhan untuk memahami permintaan dan merangkum info tempat

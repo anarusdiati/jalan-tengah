@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import { APP } from '../config';
 ---
 <Base>
-<div id="map"><svg id="base" preserveAspectRatio="none"></svg><svg id="ov"></svg></div>
+<div id="map" aria-label="Peta"></div>
 
 <div class="topbar">
   <div class="brand"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="13" fill="var(--mg)"/><circle cx="6.5" cy="9" r="2.4" fill="#fff"/><circle cx="19.5" cy="9" r="2.4" fill="#fff"/><circle cx="13" cy="20" r="2.4" fill="#fff"/><circle cx="13" cy="12.6" r="3.2" fill="none" stroke="#fff" stroke-width="2"/></svg>{APP.name}</div>
