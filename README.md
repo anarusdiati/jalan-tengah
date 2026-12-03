@@ -47,7 +47,10 @@ Semua nama dan identitas ada di [`src/config.ts`](src/config.ts). Kalau nama rep
 ```
 src/config.ts            nama app, tagline, warna tema
 src/pages/index.astro    markup halaman utama
-src/scripts/app.js       UI: peta, langkah Geng → Tujuan → Pilih
+src/scripts/app.js       UI: peta, langkah Geng → Daerah → Tempat
+src/lib/geo.js           geometri: Welzl, irisan lingkaran, grid, indeks Jain
+src/lib/zone.js          zona temu & rekomendasi daerah
+src/lib/traffic.js       perkiraan jam sibuk
 src/lib/osm.js           klien Photon & Valhalla
 src/lib/midpoint.js      algoritma jalan tengah
 src/styles/app.css       semua gaya (light & dark)
