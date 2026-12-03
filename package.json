@@ -10,6 +10,8 @@
     "astro": "astro"
   },
   "dependencies": {
-    "astro": "7.4.14"
+    "@supabase/supabase-js": "2.120.0",
+    "astro": "7.4.14",
+    "maplibre-gl": "6.18.0"
   }
 }

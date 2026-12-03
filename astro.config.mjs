@@ -6,4 +6,6 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   site: 'https://anarusdiati.github.io',
   base: '/jalan-tengah',
+  // Worker MapLibre memakai import ES module.
+  vite: { worker: { format: 'es' } },
 });
