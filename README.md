@@ -1,6 +1,6 @@
-# Titik Kumpul
+# Jalan Tengah
 
-Bingung mau ketemu di mana? Ke titik kumpul aja.
+Bingung mau ketemu di mana? Ambil jalan tengah aja.
 
 Web app mobile-first untuk mencari titik ketemu yang **adil waktu tempuhnya** buat semua teman, lalu merekomendasikan kafe, toko buku, coworking, tempat makan, atau taman di sekitarnya. Alurnya 3 langkah: **Geng → Tujuan → Pilih & vote**.
 
@@ -34,7 +34,7 @@ src/pages/manifest.webmanifest.ts   manifest PWA
 
 ```sh
 npm install
-npm run dev      # http://localhost:4321/titik-kumpul/
+npm run dev      # http://localhost:4321/jalan-tengah/
 npm run build
 ```
 
@@ -45,7 +45,7 @@ Butuh Node 22.23 atau lebih baru (syarat Astro 7).
 Setiap push ke `main` otomatis di-deploy ke GitHub Pages lewat `.github/workflows/deploy.yml`.
 Sekali saja: buka **Settings → Pages** di repo dan pilih **Source: GitHub Actions**.
 
-Hasilnya: https://anarusdiati.github.io/titik-kumpul/
+Hasilnya: https://anarusdiati.github.io/jalan-tengah/
 
 ## Langkah berikutnya
 
