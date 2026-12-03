@@ -16,7 +16,10 @@ async function client() {
     if (session) me = session.user.id;
     else {
       const { data, error } = await sb.auth.signInAnonymously();
-      if (error) throw new Error('Gagal masuk ke room. Coba muat ulang halaman.');
+      if (error) {
+        if (/anonymous/i.test(error.code || error.message || '')) throw new Error('Login anonim belum dinyalakan di Supabase (Authentication → Sign In / Providers).');
+        throw new Error('Gagal masuk ke room. Coba muat ulang halaman.');
+      }
       me = data.user.id;
     }
   }
