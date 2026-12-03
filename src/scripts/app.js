@@ -220,7 +220,13 @@ async function computeZone() {
     Z.tStar = Math.min(...ok.map((g) => g.ev.mx));
     Z.tMax = Math.max(...ok.map((g) => g.ev.mx));
     Object.assign(Z, { key, status: 'done' });
-    if (S.reach == null || S.reach < Z.reachMin || S.reach > Z.reachMax) S.reach = Z.reachDefault;
+    // jangkauan awal = jarak terjauh dari titik tercepat (minimax waktu) ke tiap orang,
+    // supaya area ungu selalu memuat titik dengan waktu tempuh terlama paling kecil
+    const best = ok.reduce((a, g) => (g.ev.score < a.ev.score ? g : a), ok[0]);
+    const need = Math.ceil(Math.max(...Z.pts.map((q) => Math.hypot(q.x - best.x, q.y - best.y))) * 2 + 1) / 2;
+    Z.reachMax = Math.max(Z.reachMax, need + 2);
+    Z.reachDefault = Math.min(Z.reachMax, Math.max(Z.reachMin, need));
+    S.reach = Z.reachDefault;
     S.zone = Z;
     pickAreas(); render(); fitMap(); followStage();
   } catch (e) {
