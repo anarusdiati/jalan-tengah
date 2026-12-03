@@ -93,7 +93,8 @@ create policy rooms_delete on public.rooms for delete to authenticated using (ho
 
 -- members: anggota saling melihat; tiap orang hanya mengisi dan mengubah barisnya sendiri.
 drop policy if exists members_read on public.members;
-create policy members_read on public.members for select to authenticated using (public.is_member(room_id));
+-- baris sendiri selalu terlihat: dibutuhkan upsert (insert ... on conflict) saat pertama gabung
+create policy members_read on public.members for select to authenticated using (user_id = auth.uid() or public.is_member(room_id));
 drop policy if exists members_insert on public.members;
 create policy members_insert on public.members for insert to authenticated
   with check (user_id = auth.uid() and public.room_open(room_id));
