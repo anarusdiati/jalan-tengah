@@ -71,8 +71,14 @@ export async function upsertMe(id, f) {
   const s = await client();
   const row = { room_id: id, user_id: me, updated_at: new Date().toISOString() };
   for (const k of ['name', 'area', 'lat', 'lng', 'mode']) if (f[k] !== undefined) row[k] = f[k];
+  // update dulu; kalau belum ada barisnya (baru gabung), baru insert.
+  // Sengaja tidak pakai upsert: Postgres ikut memeriksa aturan baca untuk upsert,
+  // padahal orang yang baru gabung belum boleh membaca isi room.
+  const { room_id, user_id, ...changes } = row;
+  const upd = check(await s.from('members').update(changes).eq('room_id', id).eq('user_id', me).select('user_id'));
+  if (upd.length) return;
   if (!row.name) row.name = 'Teman';
-  check(await s.from('members').upsert(row, { onConflict: 'room_id,user_id' }));
+  check(await s.from('members').insert(row));
 }
 
 export async function addProposal(id, { label, lat, lng }) {
