@@ -9,6 +9,6 @@ export const APP = {
     'Cari titik ketemu yang adil buat semua teman, lalu pilih kafe, toko buku, atau tempat makan bareng.',
   // Host contoh untuk link undangan room (belum ada backend).
   shareHost: 'titikkumpul.id',
-  themeColor: '#d6127e',
+  themeColor: '#6470e2',
   lang: 'id',
 };

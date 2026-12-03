@@ -1,21 +1,22 @@
-/* VOICE everyday: a friendly transport-style app, map first
+/* Palet & font mengikuti anarusdiati.github.io: aksen periwinkle (#6470e2/#96a1f6), slate netral, Inter.
+   VOICE everyday: a friendly transport-style app, map first
    IDEA a printed city map of Jabodetabek with a magenta meeting pin where everyone's routes converge
    PICTURE the full-screen map: friend avatars, flowing route lines, pulsing midpoint, place pins
-   COLOUR land paper #f6f3ea, sea #bfe3ee, ink #13242e, magenta #d6127e, friend colours
-   TYPE Plus Jakarta Sans 800 + Plus Jakarta Sans
+   COLOUR slate land, periwinkle sea + accent, ink #1b1c24, friend colours
+   TYPE Inter 800 + Inter
    LAYOUT phone: map full screen, top pill, draggable bottom sheet; laptop: side panel left, map right */
-:root{color-scheme:light dark;--land:light-dark(#f6f3ea,#14222a);--sea:light-dark(#bfe3ee,#0b1a22);--park:light-dark(#d4e8c6,#18322a);--road:light-dark(#ffffff,#2a3d48);--roadc:light-dark(#e2d9c2,#0f1a20);--rail:light-dark(#8a7f6a,#5b6f79);--river:light-dark(#9fd0e0,#1c3c4a);--ink:light-dark(#13242e,#eef3f5);--mut:light-dark(#5a6a72,#9fb0b8);--card:light-dark(#ffffff,#1b2a33);--soft:light-dark(#f1eee6,#22343e);--line:light-dark(#e4dfd2,#2c3f4a);--mg:light-dark(#d6127e,#ff4fa8);--mgs:light-dark(#fde3f0,#4a1631);--ok:light-dark(#11865a,#4fd39b);--lbl:light-dark(#8b8572,#6f8792)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light dark;--land:light-dark(#f7f8fa,#131319);--sea:light-dark(#dfe3fb,#1d1f33);--park:light-dark(#dcefe2,#18261f);--road:light-dark(#ffffff,#2a2c36);--roadc:light-dark(#e2e5ec,#1b1c24);--rail:light-dark(#9ea3b2,#5e6273);--river:light-dark(#c8cefb,#2e3463);--ink:light-dark(#1b1c24,#eef0f4);--mut:light-dark(#5e6273,#9ea3b2);--card:light-dark(#ffffff,#1b1c24);--soft:light-dark(#eef0f4,#2a2c36);--line:light-dark(#e2e5ec,#2a2c36);--mg:light-dark(#6470e2,#96a1f6);--mgs:light-dark(#eff1fe,#272b4d);--onmg:light-dark(#ffffff,#131319);--ok:light-dark(#11865a,#4fd39b);--lbl:light-dark(#9ea3b2,#5e6273);--grad:linear-gradient(110deg,#6470e2 0%,#505bc4 45%,#7c86ef 100%)}
+:root[data-theme=light],:root.light{color-scheme:light}:root[data-theme=dark],:root.dark{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{padding:0}
 [hidden]{display:none!important}
-body{background:var(--land);color:var(--ink);font:15px/1.45 "Plus Jakarta Sans",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+body{background:var(--land);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 #map{position:fixed;inset:0;touch-action:none}
 #map svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-#ov text{font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+#ov text{font-family:Inter,system-ui,sans-serif}
 .halo{paint-order:stroke;stroke:var(--land);stroke-width:4px;stroke-linejoin:round}
 .flow{stroke-dasharray:2 7;stroke-linecap:round;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-9}}
@@ -36,7 +37,7 @@ button{cursor:pointer}
 .steps button{border:0;background:var(--soft);border-radius:12px;padding:8px 6px;font-size:13px;font-weight:600;color:var(--mut);display:flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap}
 .steps button i{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--card);font-size:12px}
 .steps button.on{background:var(--ink);color:var(--card)}
-.steps button.on i{background:var(--mg);color:#fff}
+.steps button.on i{background:var(--mg);color:var(--onmg)}
 .steps button.done i{background:var(--ok);color:#fff}
 .body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px max(16px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px))}
 h2{font-size:24px;line-height:1.1;letter-spacing:-.02em;margin:8px 0 4px;font-weight:800}
@@ -52,7 +53,7 @@ h2{font-size:24px;line-height:1.1;letter-spacing:-.02em;margin:8px 0 4px;font-we
 .eta{font-weight:800;font-size:15px;white-space:nowrap;text-align:right;min-width:52px}
 .eta small{display:block;font-weight:500;color:var(--mut);font-size:11px}
 .x{border:0;background:none;color:var(--mut);padding:4px;font-size:18px;line-height:1}
-.btn{border:0;border-radius:14px;padding:14px 16px;font-weight:700;background:var(--mg);color:#fff;width:100%;font-size:16px;display:flex;justify-content:center;align-items:center;gap:8px;min-height:50px}
+.btn{border:0;border-radius:14px;padding:14px 16px;font-weight:700;background:var(--grad);color:#fff;width:100%;font-size:16px;display:flex;justify-content:center;align-items:center;gap:8px;min-height:50px}
 .btn.ghost{background:var(--soft);color:var(--ink)}
 .btn:active,.chip:active,.mode:active{transform:scale(.97)}
 .btn[disabled]{opacity:.45}
@@ -67,7 +68,7 @@ h2{font-size:24px;line-height:1.1;letter-spacing:-.02em;margin:8px 0 4px;font-we
 .ai label{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:var(--mg);margin-bottom:6px}
 .ai form{display:flex;gap:8px}
 .ai input{flex:1;border:0;background:transparent;font-size:16px;outline:none;padding:6px 0}
-.ai button{border:0;background:var(--mg);color:#fff;border-radius:10px;width:40px;height:40px;display:grid;place-items:center;flex:none}
+.ai button{border:0;background:var(--mg);color:var(--onmg);border-radius:10px;width:40px;height:40px;display:grid;place-items:center;flex:none}
 .ex{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:6px;scrollbar-width:none}
 .ex button{flex:none;border:1px dashed var(--line);background:none;border-radius:999px;padding:6px 10px;font-size:12px;color:var(--mut);white-space:nowrap}
 .parsed{font-size:13px;margin:4px 0 12px;padding:10px 12px;background:var(--mgs);border-radius:12px}
@@ -88,7 +89,7 @@ input[type=range]{width:100%;accent-color:var(--mg);height:30px}
 .sticky{position:sticky;bottom:-20px;background:var(--card);padding:12px 0 4px;margin-top:8px}
 .tip{background:var(--mgs);border-radius:16px;padding:12px 14px;margin-bottom:12px;font-size:14px}
 .tip .h{display:flex;gap:6px;align-items:center;font-weight:800;color:var(--mg);font-size:12px;margin-bottom:4px}
-.tip button{margin-top:8px;border:0;background:var(--mg);color:#fff;border-radius:10px;padding:8px 12px;font-weight:700;font-size:13px}
+.tip button{margin-top:8px;border:0;background:var(--mg);color:var(--onmg);border-radius:10px;padding:8px 12px;font-weight:700;font-size:13px}
 .tip.calm{background:var(--soft)}
 .tip.calm .h{color:var(--ok)}
 .cards{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 10px;scrollbar-width:none;margin:0 -2px}
@@ -97,7 +98,7 @@ input[type=range]{width:100%;accent-color:var(--mg);height:30px}
 .pc.act{border-color:var(--mg);box-shadow:0 0 0 2px var(--mgs)}
 .pc .top{display:flex;gap:10px;align-items:flex-start}
 .pc .rk{width:30px;height:30px;border-radius:10px;background:var(--ink);color:var(--card);display:grid;place-items:center;font-weight:800;flex:none}
-.pc.act .rk{background:var(--mg)}
+.pc.act .rk{background:var(--mg);color:var(--onmg)}
 .pc h3{margin:0;font-size:18px;line-height:1.15;letter-spacing:-.01em}
 .pc .meta{font-size:12.5px;color:var(--mut)}
 .fair{margin-left:auto;text-align:right;flex:none}
@@ -130,7 +131,7 @@ input[type=range]{width:100%;accent-color:var(--mg);height:30px}
 .note{font-size:12px;color:var(--mut);margin-top:14px}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 66px);transform:translateX(-50%) translateY(-10px);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;transition:.25s;z-index:9;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1;transform:translateX(-50%)}
-.hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 66px);background:var(--mg);color:#fff;font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px;z-index:4;white-space:nowrap}
+.hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 66px);background:var(--mg);color:var(--onmg);font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px;z-index:4;white-space:nowrap}
 @media(min-width:900px){
 #sheet{left:16px;top:84px;bottom:16px;right:auto;width:410px;height:auto!important;border-radius:22px;box-shadow:0 8px 40px #0003}
 .handle{display:none}

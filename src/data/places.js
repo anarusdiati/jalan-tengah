@@ -1,6 +1,6 @@
 // Contoh data (fiktif) untuk prototipe. Ganti dengan data Google Places / backend nanti.
 /* ---------- data ---------- */
-export const COLORS=['#d6127e','#2f6fde','#e07b00','#11865a','#8a4fd8','#c2410c','#0e7490'];
+export const COLORS=['#6470e2','#e0567a','#e07b00','#11865a','#0e7490','#b45309','#8a4fd8'];
 export const AREAS={
  depok:{l:'Depok · Margonda',lat:-6.392,lng:106.823,rail:1},
  bekasi:{l:'Bekasi Kota',lat:-6.237,lng:106.995,rail:1},

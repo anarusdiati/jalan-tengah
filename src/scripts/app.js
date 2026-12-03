@@ -105,7 +105,7 @@ function draw(){const W=innerWidth,H=innerHeight;base.setAttribute('viewBox',`${
  const lab=S.locked?S.locked.p.n:(S.step===3&&rec)?(S.act+1)+'. '+rec.p.n:(S.fair==='custom'&&S.custom?'Area pilihanmu · ':'Titik tengah · ')+c.label;
  const lw=Math.min(260,lab.length*7.4+26);
  o+=`<circle cx="${T[0]}" cy="${T[1]}" r="12" fill="var(--mg)" class="pulse"/><circle cx="${T[0]}" cy="${T[1]}" r="12" fill="var(--mg)" stroke="var(--card)" stroke-width="3.5"/><circle cx="${T[0]}" cy="${T[1]}" r="4" fill="#fff"/>
- <g><rect x="${T[0]-lw/2}" y="${T[1]-50}" width="${lw}" height="28" rx="14" fill="var(--mg)"/><path d="M${T[0]-6} ${T[1]-23}l6 7 6-7z" fill="var(--mg)"/><text x="${T[0]}" y="${T[1]-31.5}" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">${esc(lab)}</text></g>`;
+ <g><rect x="${T[0]-lw/2}" y="${T[1]-50}" width="${lw}" height="28" rx="14" fill="var(--mg)"/><path d="M${T[0]-6} ${T[1]-23}l6 7 6-7z" fill="var(--mg)"/><text x="${T[0]}" y="${T[1]-31.5}" text-anchor="middle" font-size="13" font-weight="800" fill="var(--onmg)">${esc(lab)}</text></g>`;
  ov.innerHTML=o}
 
 /* ---------- AI (simulasi) ---------- */
