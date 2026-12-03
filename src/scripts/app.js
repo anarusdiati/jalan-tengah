@@ -9,6 +9,7 @@ import { evaluate, fairScore } from '../lib/midpoint.js';
 import { jain } from '../lib/geo.js';
 import { buildZone, zonePolygon, inPoly, reachFeatures, polyFeature, ringFeature, pickSpread } from '../lib/zone.js';
 import { trafficLevel, trafficFactor, TRAFFIC_LABEL } from '../lib/traffic.js';
+import * as R from '../lib/room.js';
 
 /* ---------- konstanta ---------- */
 const COLORS = ['#6470e2', '#e0567a', '#e07b00', '#11865a', '#0e7490', '#b45309', '#8a4fd8', '#be185d'];
@@ -55,10 +56,12 @@ const S = {
   tab: 'rek', places: null, act: 0,
   explore: { list: [], loading: false, msg: '', q: '' }, peek: null,
   final: null,
+  room: null, // {id, room, members, proposals, votes, me} kalau sedang di room bersama
 };
 const eCache = new Map(); // waktu tempuh ke tempat yang dijelajahi, per id
 
 function save() {
+  if (S.room) return;
   try {
     localStorage.setItem('jt-state', JSON.stringify({ date: S.date, when: S.when, example: S.example, members: S.members.map(({ id, c, ...m }) => m), proposals: S.proposals.map(({ label, lat, lng }) => ({ label, lat, lng })), cats: [...S.cats], w: S.w }));
   } catch {}
@@ -219,7 +222,7 @@ async function computeZone() {
     Object.assign(Z, { key, status: 'done' });
     if (S.reach == null || S.reach < Z.reachMin || S.reach > Z.reachMax) S.reach = Z.reachDefault;
     S.zone = Z;
-    pickAreas(); render(); fitMap();
+    pickAreas(); render(); fitMap(); followStage();
   } catch (e) {
     if (S.zone?.key !== key) return;
     S.zone = { key, status: 'error', msg: errMsg(e) }; render();
@@ -250,6 +253,10 @@ async function labelRecos() {
 }
 async function addProposal(r) {
   const p = mkProposal({ label: r.area || r.name, lat: r.lat, lng: r.lng });
+  if (S.room) {
+    try { const row = await R.addProposal(S.room.id, { label: p.label, lat: p.lat, lng: p.lng }); p.id = 'db' + row.id; p.by = row.user_id; }
+    catch (e) { toast(e.message); return; }
+  }
   S.proposals.push(p); S.pick = p; save(); render();
   if (S.zone?.status === 'done') {
     try { const M = await etaMatrix(ready(), [p]); p.etas = ready().map((_, i) => M[i][0]); p.ev = evaluate(p.etas, S.w); }
@@ -327,6 +334,159 @@ function errMsg(e) {
   return e?.message || 'Gagal menghitung.';
 }
 
+/* ---------- room bersama (Supabase) ---------- */
+const isHost = () => !!S.room && S.room.room.host === S.room.me;
+const roomURL = () => location.origin + location.pathname + '#r=' + S.room.id;
+const areaKey = (a) => (a.kind === 'rek' ? 'rek:' + a.label : String(a.id));
+function voters(kind, key) {
+  if (!S.room) return [];
+  const ids = S.room.votes.filter((v) => v.kind === kind && v.target === String(key)).map((v) => v.user_id);
+  return S.members.filter((m) => ids.includes(m.id));
+}
+const myVote = (kind) => S.room?.votes.find((v) => v.kind === kind && v.user_id === S.room.me)?.target ?? null;
+const voterDots = (list) => (list.length ? `<span class="vdots">${list.map((m) => `<em style="background:${m.c}" title="${esc(m.name)}">${esc(m.name[0] || '?')}</em>`).join('')}<small>${list.length} vote</small></span>` : '');
+async function vote(kind, key, label) {
+  if (!S.room) return;
+  const k = String(key);
+  const mine = S.room.votes.find((v) => v.kind === kind && v.user_id === S.room.me);
+  if (mine) mine.target = k; else S.room.votes.push({ kind, user_id: S.room.me, target: k });
+  render(); toast(`Suaramu: ${label}`);
+  try { await R.castVote(S.room.id, kind, k); } catch (e) { toast(e.message); }
+}
+function setMemberLoc(m, f) {
+  if (S.room && m.me) {
+    // dibulatkan ±100 m supaya alamat persis tidak ikut tersimpan
+    f = { ...f, lat: +f.lat.toFixed(3), lng: +f.lng.toFixed(3) };
+    R.upsertMe(S.room.id, f).catch((e) => toast(e.message));
+  }
+  Object.assign(m, f);
+  resetDownstream(); changed();
+}
+function publishFinal() {
+  if (!S.room || !isHost() || !S.final) return;
+  const p = S.final;
+  R.updateRoom(S.room.id, { place: { id: p.id, name: p.name, area: p.area, full: p.full, lat: p.lat, lng: p.lng, osmType: p.osmType, osmId: p.osmId, osmValue: p.osmValue }, stage: 'fix' }).catch((e) => toast(e.message));
+}
+let unwatch = null, roomSig = '';
+async function enterRoom(id) {
+  S.roomLoading = true; render();
+  try {
+    let name = 'Teman'; try { name = localStorage.getItem('jt-name') || name; } catch {}
+    const d = await R.joinRoom(id, { name, mode: 'motor' });
+    S.room = { id, ...d };
+    unwatch = await R.watchRoom(id, refreshRoom);
+    S.cats = new Set((d.room.cats || []).filter((k) => CATS[k]).length ? d.room.cats.filter((k) => CATS[k]) : ['kafe']);
+    applyRoom(d);
+    const me = S.members.find((m) => m.me);
+    if (me && me.lat == null) { S.search = { id: String(me.id), q: '', results: [] }; render(); snapTo(0.9); toast('Isi nama dan lokasimu dulu ya'); }
+  } catch (e) {
+    toast(e.message || 'Gagal membuka room');
+    history.replaceState(null, '', location.pathname);
+  } finally { S.roomLoading = false; render(); }
+}
+// cadangan kalau koneksi realtime putus: muat ulang berkala selama tab terlihat
+setInterval(() => { if (S.room && document.visibilityState === 'visible') refreshRoom(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (S.room && document.visibilityState === 'visible') refreshRoom(); });
+async function refreshRoom() {
+  if (!S.room) return;
+  try { const d = await R.loadRoom(S.room.id); S.room = { id: S.room.id, ...d }; applyRoom(d); } catch {}
+}
+function applyRoom(d) {
+  const host = d.room.host;
+  const ms = [...d.members].sort((a, b) => (a.user_id === host ? -1 : b.user_id === host ? 1 : a.user_id < b.user_id ? -1 : 1));
+  S.members = ms.map((m, i) => ({ id: m.user_id, name: m.name, area: m.area || '', lat: m.lat, lng: m.lng, mode: m.mode, me: m.user_id === d.me, c: COLORS[i % COLORS.length] }));
+  S.example = false;
+  if (d.room.meet_date) S.date = d.room.meet_date;
+  if (d.room.meet_time) S.when = d.room.meet_time.slice(0, 5);
+  const old = new Map(S.proposals.map((p) => [String(p.id), p]));
+  S.proposals = d.proposals.map((p) => old.get('db' + p.id) || { id: 'db' + p.id, kind: 'usul', label: p.label, lat: p.lat, lng: p.lng, by: p.user_id, etas: null, ev: null });
+  const sig = JSON.stringify([ms.map((m) => [m.user_id, m.lat, m.lng, m.mode]), S.date, S.when]);
+  if (sig !== roomSig) {
+    const first = !roomSig; roomSig = sig;
+    if (!first) { resetDownstream(); if (S.step > 1) { S.step = 2; if (ready().length >= 2) computeZone(); } }
+  }
+  fillProposalEtas();
+  followStage();
+  if (!S.search) render();
+}
+async function fillProposalEtas() {
+  if (S.zone?.status !== 'done') return;
+  const todo = S.proposals.filter((p) => !p.etas && !p.pending);
+  if (!todo.length) return;
+  todo.forEach((p) => { p.pending = true; });
+  try {
+    const M = await etaMatrix(ready(), todo);
+    todo.forEach((p, j) => { p.etas = ready().map((_, i) => M[i][j]); p.ev = evaluate(p.etas, S.w); });
+  } catch {}
+  todo.forEach((p) => { p.pending = false; });
+  if (S.step === 2 && !S.search) render();
+}
+const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-6 && Math.abs(a.lng - b.lng) < 1e-6;
+async function withEtas(p) {
+  if (p.etas) return p;
+  try { const M = await etaMatrix(ready(), [p]); p.etas = ready().map((_, i) => M[i][0]); p.ev = evaluate(p.etas, S.w); } catch {}
+  return p;
+}
+let following = false;
+async function followStage() {
+  const r = S.room?.room;
+  if (!r || following || ready().length < 2) return;
+  following = true;
+  try {
+    if (r.area && !same(S.area, r.area)) {
+      S.area = areas().find((a) => same(a, r.area)) || await withEtas({ ...r.area });
+      S.areaFromRoom = true;
+      S.places = null; S.final = null; S.tab = 'rek';
+      if (!S.search) setStep(3);
+    } else if (!r.area && S.step === 3 && !isHost() && S.areaFromRoom) {
+      S.area = null; S.areaFromRoom = false; setStep(2);
+    }
+    if (r.place && !same(S.final, r.place) && S.area) {
+      S.final = (S.places?.list || []).find((p) => same(p, r.place)) || await withEtas({ ...r.place });
+      S.step = 3; render(); snapTo(SNAP.rek); setTimeout(fitMap, 340);
+    } else if (!r.place && S.final && !isHost()) { S.final = null; render(); }
+    if (!r.area && r.stage === 'daerah' && S.step === 1 && !isHost() && !S.search) setStep(2);
+  } finally { following = false; }
+}
+async function makeRoom() {
+  const me = S.members.find((m) => m.me) || S.members[0];
+  if (!me.name || /^(kamu|\?)$/i.test(me.name.trim())) {
+    const i = document.querySelector(`[data-name="${me.id}"]`);
+    if (i) { i.focus(); i.select(); }
+    toast('Ganti "Kamu" dengan namamu dulu, biar teman kenal');
+    return;
+  }
+  const btn = document.getElementById('mkRoom'); if (btn) { btn.disabled = true; btn.textContent = 'Membuat…'; }
+  try {
+    const f = { name: me.name, mode: me.mode };
+    if (me.lat != null) Object.assign(f, { area: me.area, lat: +me.lat.toFixed(3), lng: +me.lng.toFixed(3) });
+    try { localStorage.setItem('jt-name', me.name); } catch {}
+    const id = await R.createRoom({ date: S.date, time: S.when, cats: [...S.cats] }, f);
+    history.replaceState(null, '', location.pathname + '#r=' + id);
+    S.proposals = []; resetDownstream(); roomSig = '';
+    await enterRoom(id);
+    try { await navigator.clipboard.writeText(roomURL()); toast('Room dibuat dan link-nya disalin. Kirim ke grup ya!'); }
+    catch { toast('Room dibuat! Ketuk "Salin link" lalu kirim ke grup.'); }
+  } catch (e) { toast(e.message || 'Gagal membuat room'); render(); }
+}
+function leaveRoom() {
+  if (unwatch) unwatch();
+  history.replaceState(null, '', location.pathname);
+  location.reload();
+}
+function vRoom1() {
+  const n = ready().length, host = isHost();
+  const waiting = S.members.filter((m) => m.lat == null).length;
+  return `<div class="banner room"><span><b>Room ${esc(S.room.id)}</b> · ${S.members.length} orang${waiting ? `, ${waiting} belum isi lokasi` : ''}</span><span class="row"><button id="cpRoom">Salin link</button><button id="leaveRoom" class="ghost">Keluar</button></span></div>
+  <h2>Siapa aja yang ikut?</h2>
+  <p class="sub">Isi nama dan lokasimu sendiri. Teman yang buka link room muncul di sini otomatis.</p>
+  ${S.members.map(memRow).join('')}
+  <div class="lbl">Kapan ketemu?${host ? '' : ' <small>(diatur host)</small>'}</div>
+  <div class="whenrow"><input type="date" id="date" value="${esc(S.date)}" min="${today()}" aria-label="Tanggal" ${host ? '' : 'disabled'}><input type="time" id="when" value="${esc(S.when)}" aria-label="Jam" ${host ? '' : 'disabled'}></div>
+  <p class="trf ${level()}">${ICON.clock} Perkiraan: ${esc(TRAFFIC_LABEL[level()])}. Waktu tempuh ikut disesuaikan.</p>
+  <div class="sticky"><button class="btn" data-go="2" ${n >= 2 ? '' : 'disabled'}>${n >= 2 ? (waiting ? `Lanjut tanpa ${waiting} orang` : 'Lanjut: cari daerah tengah') : 'Tunggu minimal 2 orang isi lokasi'}</button></div>`;
+}
+
 /* ---------- AI (simulasi lokal) ---------- */
 function parseAI(t) {
   const s = t.toLowerCase(), cats = new Set();
@@ -345,12 +505,12 @@ const sheet = document.getElementById('sheet'), body = document.getElementById('
 function renderTop() {
   const d = new Date(`${S.date}T12:00:00`), t = S.when.replace(':', '.');
   const short = S.date === today() || Number.isNaN(d.getTime()) ? t : `${d.toLocaleDateString('id-ID', { weekday: 'short' })} ${t}`;
-  document.getElementById('roompill').innerHTML = `<b>${S.members.length} orang</b> · ${esc(short)}`;
+  document.getElementById('roompill').innerHTML = `${S.room ? '<i class="live"></i>' : ''}<b>${S.members.length} orang</b> · ${esc(short)}`;
   const L = ['Geng', 'Daerah', 'Tempat'];
   steps.innerHTML = L.map((l, i) => `<button data-step="${i + 1}" class="${S.step === i + 1 ? 'on' : S.step > i + 1 ? 'done' : ''}"><i>${S.step > i + 1 ? '✓' : i + 1}</i>${l}</button>`).join('');
 }
 function renderBody() {
-  body.innerHTML = S.search ? vSearch() : S.step === 1 ? v1() : S.step === 2 ? v2() : S.final ? vDone() : v3();
+  body.innerHTML = S.roomLoading ? '<div class="loading"><span class="spin"></span><div><b>Membuka room…</b></div></div>' : S.search ? vSearch() : S.step === 1 ? v1() : S.step === 2 ? v2() : S.final ? vDone() : v3();
   if (S.search) { const i = document.getElementById('q'); if (i && document.activeElement !== i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   if (S.step === 3 && !S.final && S.tab === 'rek') bindCards();
 }
@@ -363,19 +523,26 @@ function render() {
 const etaChips = (etas) => `<span class="etas">${ready().map((m, j) => `<span><em style="background:${m.c}">${esc(m.name[0] || '?')}</em>${etas?.[j] ?? '–'}</span>`).join('')}<span class="u">mnt</span></span>`;
 
 function memRow(m) {
+  if (S.room && !m.me) {
+    return `<div class="mem"><div class="av" style="background:${m.c}">${esc(m.name[0] || '?')}</div>
+    <div><b class="nm">${esc(m.name)}${m.id === S.room.room.host ? ' <small class="tag">host</small>' : ''}</b><span class="loc ${m.lat == null ? 'wait' : ''}">${ICON.pin}<span>${m.lat == null ? 'Belum isi lokasi' : esc(m.area)}</span></span></div>
+    <span class="mode ro">${ICON[m.mode]}${MODES[m.mode]}</span><span></span></div>`;
+  }
   return `<div class="mem"><div class="av" style="background:${m.c}">${esc(m.name[0] || '?')}</div>
   <div><input class="nm-in" data-name="${m.id}" value="${esc(m.name)}" aria-label="Nama" maxlength="20">
   <button class="loc ${m.lat == null ? 'empty' : ''}" data-loc="${m.id}">${ICON.pin}<span>${m.lat == null ? 'Pilih lokasi' : esc(m.area)}</span></button></div>
   <button class="mode" data-mode="${m.id}" aria-label="Ganti kendaraan ${esc(m.name)}">${ICON[m.mode]}${MODES[m.mode]}</button>
-  ${m.me ? '<span></span>' : `<button class="x" data-rm="${m.id}" aria-label="Hapus ${esc(m.name)}">×</button>`}</div>`;
+  ${m.me || S.room ? '<span></span>' : `<button class="x" data-rm="${m.id}" aria-label="Hapus ${esc(m.name)}">×</button>`}</div>`;
 }
 function v1() {
   const n = ready().length;
+  if (S.room) return vRoom1();
   return `${S.example ? `<div class="banner">Ini contoh dari Surabaya. Ganti lokasi tiap orang dengan punya geng kamu. <button id="fresh">Mulai dari nol</button></div>` : ''}
   <h2>Siapa aja yang ikut?</h2>
   <p class="sub">Ketik nama daerah atau pakai GPS. Teman lain cuma melihat nama daerahnya.</p>
   ${S.members.map(memRow).join('')}
   <button id="addF" class="ghostbtn add">+ Tambah teman</button>
+  ${R.roomsEnabled ? `<div class="roomcta"><div><b>Biar teman isi sendiri</b><small>Buat room, kirim link-nya ke grup. Tiap orang isi lokasinya dari HP masing-masing, lalu vote bareng.</small></div><button class="btn sm" id="mkRoom">Buat room</button></div>` : ''}
   <div class="lbl">Kapan ketemu?</div>
   <div class="whenrow"><input type="date" id="date" value="${esc(S.date)}" min="${today()}" aria-label="Tanggal"><input type="time" id="when" value="${esc(S.when)}" aria-label="Jam"></div>
   <p class="trf ${level()}">${ICON.clock} Perkiraan: ${esc(TRAFFIC_LABEL[level()])}. Waktu tempuh ikut disesuaikan.</p>
@@ -387,7 +554,7 @@ function areaCard(a, i) {
   const meta = a.ev ? `Terlama <b>${a.ev.mx} mnt</b> · selisih ${a.ev.spread} mnt` : a.etas ? 'Tidak terjangkau semua orang' : 'Menghitung waktu tempuh…';
   return `<button class="ac ${on ? 'on' : ''}" data-area="${i}"><span class="rk ${a.kind}">${i + 1}</span>
   <span class="ac-m"><span class="ac-t"><b>${esc(a.label ?? 'Mencari nama…')}</b><small class="tag ${a.kind}">${tag}</small></span>
-  <small>${meta}</small>${a.ev ? etaChips(a.etas) : ''}</span>
+  <small>${meta}</small>${a.ev ? etaChips(a.etas) : ''}${voterDots(voters('area', areaKey(a)))}</span>
   ${a.ev ? `<span class="fair"><b>${fairScore(a.ev)}</b><small>skor adil</small></span>` : ''}</button>`;
 }
 function v2() {
@@ -404,10 +571,16 @@ function v2() {
   <div class="rng"><span>Paling sempit ${num(Z.reachMin)} km</span><span>Lebih longgar</span></div>
   <div class="tip" style="margin-top:12px"><div class="h">${SPARK} Cara bacanya</div>Lingkaran putus-putus = jangkauan <b>${num(S.reach)} km</b> dari tiap orang. Area ungu = irisannya, daerah yang terjangkau semua. Rekomendasi diambil dari titik di area ungu yang waktu tempuh terlamanya paling kecil. Titik terbaik: <b>${Z.tStar} menit</b>.</div>
   ${p?.ev ? `<p class="note">${esc(p.label || '')}: rata-rata ${Math.round(p.ev.avg)} mnt, indeks keadilan Jain ${num(jain(p.etas), 2)} (1 = semua sama). Sudah termasuk perkiraan ${esc(TRAFFIC_LABEL[level()])}.</p>` : ''}
-  <div class="sticky"><button class="btn" id="agree" ${p?.ev ? '' : 'disabled'}>${p ? `Sepakat di ${esc(p.label || 'sini')}` : 'Pilih daerah dulu'}</button></div>`;
+  ${S.room ? roomSticky2(p) : `<div class="sticky"><button class="btn" id="agree" ${p?.ev ? '' : 'disabled'}>${p ? `Sepakat di ${esc(p.label || 'sini')}` : 'Pilih daerah dulu'}</button></div>`}`;
+}
+function roomSticky2(p) {
+  const voted = p && myVote('area') === areaKey(p);
+  const voteBtn = `<button class="btn ${voted ? 'voted' : ''}" id="voteArea" ${p?.ev ? '' : 'disabled'}>${voted ? '✓ Kamu vote ini' : p ? `Vote ${esc(p.label || 'ini')}` : 'Pilih daerah'}</button>`;
+  if (!isHost()) return `<div class="sticky">${voteBtn}<p class="note" style="margin:6px 0 0;text-align:center">Host yang menetapkan daerahnya setelah semua vote.</p></div>`;
+  return `<div class="sticky two">${voteBtn}<button class="btn ghost" id="agree" ${p?.ev ? '' : 'disabled'}>Tetapkan</button></div>`;
 }
 function vSearch() {
-  const s = S.search, m = S.members.find((x) => x.id === s.id);
+  const s = S.search, m = S.members.find((x) => String(x.id) === String(s.id));
   const isArea = s.id === 'area';
   const title = isArea ? 'Usulkan daerah' : `Lokasi ${esc(m?.name || '')}`;
   let list = '';
@@ -430,11 +603,18 @@ function card(p, i) {
   return `<article class="pc ${i === S.act ? 'act' : ''}" data-i="${i}"><div class="top"><div class="rk">${i + 1}</div><div><h3>${esc(p.name)}</h3><div class="meta">${esc(VALUE_LABEL[p.osmValue] || p.osmValue)} · ${esc(p.area)} · ${num(p.d)} km dari pusat daerah</div></div>
   <div class="fair"><b style="color:${fs >= 85 ? 'var(--ok)' : fs >= 70 ? 'var(--ink)' : 'var(--mg)'}">${fs}</b><small>skor adil</small></div></div>
   ${bars(p)}
-  <div class="vote"><button class="btn" data-choose="${i}">Pilih tempat ini</button><a class="mini" href="${osmLink(p)}" target="_blank" rel="noopener">Lihat di OSM</a></div></article>`;
+  ${voterDots(voters('place', p.id))}
+  <div class="vote">${placeButtons(p, `data-vote-place="${i}"`, `data-choose="${i}"`)}<a class="mini" href="${osmLink(p)}" target="_blank" rel="noopener">Lihat di OSM</a></div></article>`;
+}
+function placeButtons(p, voteAttr, chooseAttr) {
+  if (!S.room) return `<button class="btn" ${chooseAttr}>Pilih tempat ini</button>`;
+  const voted = myVote('place') === String(p.id);
+  const v = `<button class="btn ${voted ? 'voted' : ''}" ${voteAttr}>${voted ? '✓ Vote-mu' : 'Vote'}</button>`;
+  return isHost() ? v + `<button class="btn ghost" ${chooseAttr}>Tetapkan</button>` : v;
 }
 function v3() {
   const chips = `<div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip ${S.cats.has(k) ? 'on' : ''}" data-cat="${k}">${c.l}</button>`).join('')}</div>`;
-  const head = `<div class="areahead"><div><small>Daerah yang disepakati</small><b>${esc(S.area.label)}</b></div><button class="ghostbtn sm" data-go="2">Ganti</button></div>
+  const head = `<div class="areahead"><div><small>Daerah yang disepakati</small><b>${esc(S.area.label)}</b></div>${!S.room || isHost() ? '<button class="ghostbtn sm" id="chgArea">Ganti</button>' : ''}</div>
   <div class="seg"><button data-tab="rek" class="${S.tab === 'rek' ? 'on' : ''}">Rekomendasi</button><button data-tab="jel" class="${S.tab === 'jel' ? 'on' : ''}">Jelajahi peta</button></div>`;
   if (S.tab === 'jel') return head + vExplore(chips);
   const ai = `<div class="ai"><label>${SPARK} Ceritain maunya</label><form id="aiForm"><input id="aiIn" placeholder="mis. ngopi sambil nugas, yang adil buat semua" value="${esc(S.aiText)}" autocomplete="off" enterkeyhint="done"><button aria-label="Terapkan">${SPARK}</button></form><small>Masih simulasi sederhana, belum pakai model AI.</small></div>`;
@@ -456,7 +636,8 @@ function vExplore(chips) {
     peek = `<article class="pc act peek"><div class="top"><div><h3>${esc(p.name)}</h3><div class="meta">${esc(VALUE_LABEL[p.osmValue] || 'Tempat')} · ${esc(p.area)}${S.area ? ` · ${num(p.d)} km dari ${esc(S.area.label)}` : ''}</div></div>
     ${p.ev ? `<div class="fair"><b>${fairScore(p.ev)}</b><small>skor adil</small></div>` : ''}<button class="x" id="closePeek" aria-label="Tutup">×</button></div>
     ${body}
-    <div class="vote">${p.ev ? '<button class="btn" id="choosePeek">Pilih tempat ini</button>' : ''}<a class="mini" href="${osmLink(p)}" target="_blank" rel="noopener">Lihat di OSM</a></div></article>`;
+    ${voterDots(voters('place', p.id))}
+    <div class="vote">${p.ev ? placeButtons(p, 'id="votePeek"', 'id="choosePeek"') : ''}<a class="mini" href="${osmLink(p)}" target="_blank" rel="noopener">Lihat di OSM</a></div></article>`;
   }
   const status = x.loading ? '<span class="spin sm"></span> Memuat tempat di area peta…' : x.msg ? esc(x.msg) : `<b style="color:var(--ink)">${x.list.length} tempat</b> di area peta ini. Ketuk titiknya buat lihat waktu tempuh tiap orang.`;
   return `${peek}<form id="exForm" class="exs"><input id="exIn" class="qin" placeholder="Cari nama tempat di area peta ini" value="${esc(x.q || '')}" autocomplete="off" enterkeyhint="search">${x.q ? '<button type="button" id="exClear" class="back" aria-label="Hapus pencarian">×</button>' : ''}</form>
@@ -475,7 +656,7 @@ function vDone() {
   <div class="acts"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(summary(p))}" target="_blank" rel="noopener">Kirim ke grup WhatsApp</a>
   <a class="btn ghost" href="${gm}" target="_blank" rel="noopener">Buka di Google Maps</a>
   <button class="btn ghost" id="cpWA">Salin ringkasan</button>
-  <button class="btn ghost" id="redo">Pilih tempat lain</button></div></div>`;
+  ${!S.room || isHost() ? '<button class="btn ghost" id="redo">Pilih tempat lain</button>' : '<p class="note">Ditetapkan oleh host room.</p>'}</div></div>`;
 }
 
 /* ---------- kartu ---------- */
@@ -488,7 +669,13 @@ function goCard(d) { const c = document.getElementById('cards'); if (!c) return;
 
 /* ---------- event ---------- */
 let tt; function toast(t) { const e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 2200); }
-async function copy(t, msg) { try { await navigator.clipboard.writeText(t); toast(msg); } catch { toast('Tidak bisa menyalin di sini'); } }
+async function copy(t, msg) {
+  try { await navigator.clipboard.writeText(t); toast(msg); return true; }
+  catch {
+    if (navigator.share) { try { await navigator.share({ title: APP.name, url: t }); return true; } catch {} }
+    toast('Tidak bisa menyalin di sini'); return false;
+  }
+}
 const SNAP = { 1: 0.54, 2: 0.58, rek: 0.62, jel: 0.36, peek: 0.5 };
 function setStep(n) {
   if (n >= 2 && ready().length < 2) { toast('Isi lokasi minimal 2 orang dulu'); n = 1; }
@@ -499,7 +686,7 @@ function setStep(n) {
   S.step = n; S.search = null; S.final = null; render(); body.scrollTop = 0;
   snapTo(n === 3 ? SNAP[S.tab] : SNAP[n]);
   setTimeout(fitMap, 340);
-  if (n === 2) computeZone();
+  if (n === 2) { computeZone(); if (S.room && isHost() && S.room.room.stage === 'lobi') R.updateRoom(S.room.id, { stage: 'daerah' }).catch(() => {}); }
   if (n === 3) enterTab();
 }
 function enterTab() {
@@ -524,14 +711,13 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.step) setStep(+d.step);
   else if (d.go) setStep(+d.go);
-  else if (d.loc) { S.search = { id: d.loc === 'area' ? 'area' : +d.loc, q: '', results: [] }; render(); snapTo(0.9); }
+  else if (d.loc) { S.search = { id: d.loc, q: '', results: [] }; render(); snapTo(0.9); }
   else if (d.pick != null) {
     const s = S.search, r = s?.results?.[+d.pick]; if (!r) return;
     S.search = null; snapTo(SNAP[S.step] || 0.54);
     if (s.id === 'area') { addProposal(r); return; }
-    const m = S.members.find((x) => x.id === s.id);
-    if (m) Object.assign(m, { lat: r.lat, lng: r.lng, area: r.area || r.name });
-    resetDownstream(); changed();
+    const m = S.members.find((x) => String(x.id) === String(s.id));
+    if (m) setMemberLoc(m, { lat: r.lat, lng: r.lng, area: r.area || r.name });
   }
   else if (b.id === 'closeS') { S.search = null; snapTo(SNAP[S.step] || 0.54); render(); }
   else if (b.id === 'gps') {
@@ -541,17 +727,27 @@ document.addEventListener('click', (e) => {
       const { latitude: lat, longitude: lng } = pos.coords;
       let area = 'Lokasiku';
       try { area = await reverseArea(lat, lng); } catch {}
-      const m = S.members.find((x) => x.id === s.id);
-      if (m) Object.assign(m, { lat, lng, area });
-      S.search = null; resetDownstream(); snapTo(SNAP[1]); changed();
+      const m = S.members.find((x) => String(x.id) === String(s.id));
+      S.search = null; snapTo(SNAP[1]);
+      if (m) setMemberLoc(m, { lat, lng, area });
     }, (err) => { if (S.search === s) { s.gps = err.code === 1 ? 'Izin lokasi ditolak. Ketik nama daerah aja.' : 'Lokasi belum didapat. Coba lagi.'; renderBody(); } }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   }
-  else if (d.mode) { const m = S.members.find((x) => x.id == d.mode), o = Object.keys(MODES); m.mode = o[(o.indexOf(m.mode) + 1) % o.length]; resetDownstream(); changed(); }
+  else if (d.mode) { const m = S.members.find((x) => String(x.id) === d.mode), o = Object.keys(MODES); if (!m || (S.room && !m.me)) return; m.mode = o[(o.indexOf(m.mode) + 1) % o.length]; if (S.room) R.upsertMe(S.room.id, { mode: m.mode }).catch((e) => toast(e.message)); resetDownstream(); changed(); }
   else if (d.rm) { S.members = S.members.filter((x) => x.id != d.rm); resetDownstream(); changed(); }
   else if (b.id === 'addF') { if (S.members.length >= 12) { toast('Maksimal 12 orang'); return; } const i = S.members.length; const m = mkMember({ name: 'Teman ' + i, mode: 'motor' }, i); S.members.push(m); S.example = false; S.search = { id: m.id, q: '', results: [] }; save(); render(); snapTo(0.9); }
   else if (b.id === 'fresh') { nid = 1; S.members = [mkMember({ name: 'Kamu', me: true, mode: 'motor' }, 0)]; S.proposals = []; S.example = false; resetDownstream(); changed(); }
   else if (d.area != null) { S.pick = areas()[+d.area]; render(); }
-  else if (b.id === 'agree') { if (S.pick?.ev) { S.area = S.pick; S.places = null; S.tab = 'rek'; setStep(3); } }
+  else if (b.id === 'agree') {
+    if (!S.pick?.ev) return;
+    if (S.room) R.updateRoom(S.room.id, { area: { label: S.pick.label, lat: S.pick.lat, lng: S.pick.lng }, place: null, stage: 'tempat' }).catch((e) => toast(e.message));
+    S.area = S.pick; S.places = null; S.tab = 'rek'; setStep(3);
+  }
+  else if (b.id === 'voteArea') { if (S.pick?.ev) vote('area', areaKey(S.pick), S.pick.label); }
+  else if (d.votePlace != null) { const p = S.places?.list?.[+d.votePlace]; if (p) vote('place', p.id, p.name); }
+  else if (b.id === 'votePeek') { if (S.peek) vote('place', S.peek.id, S.peek.name); }
+  else if (b.id === 'mkRoom') makeRoom();
+  else if (b.id === 'chgArea') { if (S.room && isHost()) R.updateRoom(S.room.id, { area: null, place: null, stage: 'daerah' }).catch((e) => toast(e.message)); S.area = null; setStep(2); }
+  else if (b.id === 'leaveRoom') leaveRoom();
   else if (d.tab) { if (S.tab !== d.tab) { S.tab = d.tab; S.peek = null; render(); snapTo(SNAP[S.tab]); enterTab(); } }
   else if (d.cat) {
     S.cats.has(d.cat) ? S.cats.delete(d.cat) : S.cats.add(d.cat);
@@ -562,19 +758,19 @@ document.addEventListener('click', (e) => {
     else render();
   }
   else if (d.nav) goCard(+d.nav);
-  else if (d.choose != null) { S.final = S.places.list[+d.choose]; render(); body.scrollTop = 0; fitMap(); }
-  else if (b.id === 'choosePeek') { S.final = S.peek; render(); body.scrollTop = 0; snapTo(SNAP.rek); setTimeout(fitMap, 340); }
+  else if (d.choose != null) { S.final = S.places.list[+d.choose]; publishFinal(); render(); body.scrollTop = 0; fitMap(); }
+  else if (b.id === 'choosePeek') { S.final = S.peek; publishFinal(); render(); body.scrollTop = 0; snapTo(SNAP.rek); setTimeout(fitMap, 340); }
   else if (b.id === 'closePeek') { S.peek = null; render(); snapTo(SNAP.jel); }
   else if (b.id === 'exClear') { S.peek = null; loadExplore(''); }
   else if (b.id === 'retry') { if (S.step === 2) { S.zone = null; computeZone(); } else { S.places = null; computePlaces(); } }
-  else if (b.id === 'redo') { S.final = null; render(); snapTo(SNAP[S.tab]); if (S.tab === 'rek') setTimeout(fitMap, 340); }
+  else if (b.id === 'redo') { if (S.room && isHost()) R.updateRoom(S.room.id, { place: null, stage: 'tempat' }).catch((e) => toast(e.message)); S.final = null; render(); snapTo(SNAP[S.tab]); if (S.tab === 'rek') setTimeout(fitMap, 340); }
   else if (b.id === 'cpWA') copy(summary(S.final), 'Ringkasan disalin');
-  else if (b.id === 'shareTop') copy(shareURL(), 'Link geng disalin. Teman yang buka akan lihat lokasi yang sama.');
+  else if (b.id === 'shareTop' || b.id === 'cpRoom') S.room ? copy(roomURL(), 'Link room disalin. Kirim ke grup supaya teman isi lokasinya sendiri.') : copy(shareURL(), 'Link geng disalin. Teman yang buka akan lihat lokasi yang sama.');
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q' && S.search) { S.search.q = t.value; clearTimeout(sq); sq = setTimeout(runSearch, 350); }
-  else if (t.dataset.name) { const m = S.members.find((x) => x.id == t.dataset.name); m.name = t.value.slice(0, 20) || '?'; save(); drawMap(false); }
+  else if (t.dataset.name) { const m = S.members.find((x) => String(x.id) === t.dataset.name); m.name = t.value.slice(0, 20) || '?'; save(); drawMap(false); }
   else if (t.id === 'reach') { S.reach = +t.value; document.getElementById('rl').textContent = num(S.reach) + ' km'; drawMap(false); }
 });
 document.addEventListener('change', (e) => {
@@ -584,8 +780,12 @@ document.addEventListener('change', (e) => {
     if (t.id === 'when' && /^\d\d:\d\d$/.test(t.value)) S.when = t.value;
     if (t.id === 'date' && /^\d{4}-\d\d-\d\d$/.test(t.value)) S.date = t.value;
     resetDownstream(); save(); render();
+    if (S.room && isHost()) R.updateRoom(S.room.id, { meet_date: S.date, meet_time: S.when }).catch((e) => toast(e.message));
   }
-  else if (t.dataset.name) render();
+  else if (t.dataset.name) {
+    if (S.room) { const v = t.value.trim().slice(0, 20) || 'Teman'; try { localStorage.setItem('jt-name', v); } catch {} R.upsertMe(S.room.id, { name: v }).catch((e) => toast(e.message)); }
+    render();
+  }
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -607,3 +807,8 @@ grab.addEventListener('pointerup', () => { if (!dr) return; sheet.classList.remo
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { snapTo(snap); if (!(S.step === 3 && S.tab === 'jel')) fitMap(); }, 150); });
 
 load(); snapTo(SNAP[1]); render(); setTimeout(fitMap, 50);
+{
+  const m = location.hash.match(/^#r=([a-z0-9]{6,12})$/);
+  if (m && R.roomsEnabled) enterRoom(m[1]);
+  else if (m) toast('Fitur room belum aktif di versi ini.');
+}

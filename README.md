@@ -4,7 +4,7 @@ Bingung mau ketemu di mana? Ambil jalan tengah aja.
 
 Web app mobile-first untuk mencari titik ketemu yang **adil waktu tempuhnya** buat semua teman, lalu merekomendasikan kafe, toko buku, coworking, tempat makan, atau taman di sekitarnya. Alurnya 3 langkah: **Geng → Daerah → Tempat**.
 
-> Status: MVP. Lokasi, rute, dan tempat sudah pakai data asli dari OpenStreetMap untuk seluruh Indonesia. Belum ada room realtime antar-HP; satu orang mengisi lokasi semua teman, lalu bagikan link-nya.
+> Status: MVP. Lokasi, rute, dan tempat pakai data asli dari OpenStreetMap untuk seluruh Indonesia. Bisa dipakai sendiri (satu orang mengisi semua lokasi) atau lewat **room**: tiap teman isi lokasinya dari HP masing-masing lalu vote bareng.
 
 ## Cara kerja
 
@@ -25,6 +25,18 @@ Alurnya 3 langkah: **Geng → Daerah → Tempat**.
 
 Kodenya ada di [`src/lib/geo.js`](src/lib/geo.js) (geometri), [`src/lib/zone.js`](src/lib/zone.js) (zona temu), [`src/lib/traffic.js`](src/lib/traffic.js) (jam sibuk), dan [`src/lib/osm.js`](src/lib/osm.js) (klien OSM).
 
+## Room bersama (Supabase)
+
+Room realtime memakai [Supabase](https://supabase.com) (open source, paket gratis). Setup sekali:
+
+1. Buat project Supabase, lalu nyalakan **Authentication → Sign In / Providers → Allow anonymous sign-ins**.
+2. Jalankan [`supabase/schema.sql`](supabase/schema.sql) di **SQL Editor** (aman dijalankan ulang). Isinya tabel `rooms`, `members`, `proposals`, `votes` dengan aturan RLS: hanya anggota yang bisa melihat isi room, tiap orang hanya mengubah datanya sendiri, satu suara per tahap.
+3. Di repo GitHub: **Settings → Secrets and variables → Actions → Variables**, isi `PUBLIC_SUPABASE_URL` dan `PUBLIC_SUPABASE_PUBLISHABLE_KEY` (publishable key aman di browser; jangan pakai secret key).
+
+Untuk lokal, taruh dua variabel itu di file `.env`. Tanpa variabel ini app tetap jalan, hanya tombol "Buat room" yang disembunyikan.
+
+Lokasi anggota room dibulatkan ±100 m sebelum disimpan. Room kedaluwarsa setelah 14 hari.
+
 ## Layanan yang dipakai (semua gratis & open source)
 
 | Kebutuhan | Layanan |
@@ -32,6 +44,7 @@ Kodenya ada di [`src/lib/geo.js`](src/lib/geo.js) (geometri), [`src/lib/zone.js`
 | Peta | [MapLibre GL JS](https://maplibre.org) + tiles [OpenFreeMap](https://openfreemap.org) |
 | Cari tempat, GPS → nama daerah, cari kafe/dll | [Photon](https://photon.komoot.io) (komoot) |
 | Matriks waktu tempuh | [Valhalla](https://valhalla.github.io/valhalla/) server publik FOSSGIS |
+| Room & voting realtime | [Supabase](https://supabase.com) (Postgres + Realtime, login anonim) |
 | Data | © kontributor [OpenStreetMap](https://www.openstreetmap.org/copyright) |
 
 Server publik ini gratis dengan batas pemakaian wajar (Valhalla: maks 100 pasangan asal × tujuan per permintaan). Kalau penggunanya sudah banyak, host Photon dan Valhalla sendiri.
@@ -52,6 +65,8 @@ src/lib/geo.js           geometri: Welzl, irisan lingkaran, grid, indeks Jain
 src/lib/zone.js          zona temu & rekomendasi daerah
 src/lib/traffic.js       perkiraan jam sibuk
 src/lib/osm.js           klien Photon & Valhalla
+src/lib/room.js          room realtime (Supabase)
+supabase/schema.sql      tabel & aturan keamanan room
 src/lib/midpoint.js      algoritma jalan tengah
 src/styles/app.css       semua gaya (light & dark)
 src/pages/manifest.webmanifest.ts   manifest PWA
@@ -76,6 +91,5 @@ Hasilnya: https://anarusdiati.github.io/jalan-tengah/
 
 ## Langkah berikutnya
 
-- Room realtime: tiap teman isi lokasinya sendiri dari HP masing-masing, lalu vote bareng
 - Waktu tempuh dengan macet dan angkutan umum (mis. GTFS KRL/TransJakarta/Suroboyo Bus)
 - AI sungguhan untuk memahami permintaan dan merangkum info tempat
